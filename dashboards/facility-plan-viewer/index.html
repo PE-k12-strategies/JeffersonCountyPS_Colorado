@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>JeffCo — Facility Plan Viewer</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:'Segoe UI',Arial,Helvetica,sans-serif; color:#1b1f24; background:#f4f5f7; }
+  header { padding:10px 18px; background:#1f2d3d; color:#fff; display:flex; flex-wrap:wrap; align-items:center; gap:12px 18px; }
+  header h1 { margin:0; font-size:17px; font-weight:600; }
+  header p { margin:0; font-size:12px; opacity:.8; flex:1 1 200px; }
+  .hdr-ctrl { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .hdr-ctrl label { font-size:12px; opacity:.85; }
+  .hdr-ctrl select { border:1px solid #4a5f75; background:#2a3d52; color:#fff; border-radius:6px; padding:6px 10px; font-size:13px; min-width:180px; }
+  .hdr-ctrl select option { color:#1b1f24; background:#fff; }
+  .wrap { display:flex; height:calc(100vh - 52px); }
+  .side { width:300px; flex:0 0 300px; background:#fff; border-right:1px solid #e2e5ea; overflow-y:auto; padding:14px; }
+  .stage { flex:1; position:relative; overflow:hidden; background:#fff; }
+  .toolbar { position:absolute; top:10px; left:10px; right:10px; z-index:5; display:flex; flex-wrap:wrap; gap:8px; align-items:center;
+              background:rgba(255,255,255,.94); border:1px solid #e2e5ea; border-radius:8px; padding:8px 10px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .toolbar input { border:1px solid #cfd4da; border-radius:6px; padding:5px 8px; font-size:13px; }
+  .toolbar input#q { width:120px; }
+  .toolbar input.sf { width:74px; }
+  .toolbar label { font-size:12px; color:#5b636e; }
+  .toolbar button { border:1px solid #cfd4da; background:#fff; border-radius:6px; padding:5px 10px; font-size:12px; cursor:pointer; }
+  .toolbar button:hover { background:#eef1f5; }
+  .count { margin-left:auto; font-size:12px; color:#5b636e; }
+  .count b { color:#1b1f24; }
+  h2 { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:#8a929c; margin:4px 0 8px; }
+  .chip { display:flex; align-items:center; gap:8px; padding:5px 6px; border-radius:6px; cursor:pointer; user-select:none; font-size:12.5px; }
+  .chip:hover { background:#f0f2f5; }
+  .chip.active { background:#e7eefc; box-shadow:inset 0 0 0 1px #aac4f5; }
+  .chip .sw { width:14px; height:14px; border-radius:3px; border:1px solid rgba(0,0,0,.2); flex:0 0 14px; }
+  .chip .nm { flex:1; }
+  .chip .ct { color:#8a929c; font-variant-numeric:tabular-nums; }
+  .detail { margin-top:14px; padding:12px; border:1px solid #e2e5ea; border-radius:8px; background:#fafbfc; font-size:13px; min-height:54px; }
+  .detail .rn { font-size:18px; font-weight:700; }
+  .detail .tg { display:inline-block; margin-top:6px; padding:2px 8px; border-radius:11px; font-size:11px; color:#fff; }
+  .detail .row { margin-top:6px; color:#5b636e; }
+  .detail .row b { color:#1b1f24; font-weight:600; }
+  .hint { color:#9aa1ab; font-size:12px; }
+  .hidden { display:none !important; }
+  .empty { padding:40px; text-align:center; color:#8a929c; }
+  svg { width:100%; height:100%; display:block; cursor:grab; }
+  svg.grabbing { cursor:grabbing; }
+  #detail line { stroke:#b9c0c9; stroke-width:.6; vector-effect:non-scaling-stroke; }
+  #walls line { stroke:#5b636e; stroke-width:1.1; vector-effect:non-scaling-stroke; }
+  .room { stroke:#3a3f46; stroke-width:1; vector-effect:non-scaling-stroke; fill-opacity:.5; cursor:pointer; transition:fill-opacity .12s, stroke .12s; }
+  .room:hover { stroke:#111; stroke-width:2; fill-opacity:.72; }
+  .room.dim { fill-opacity:.04; stroke-opacity:.18; }
+  .room.hi { fill-opacity:.72; }
+  .room.sel { stroke:#0b6; stroke-width:3.5; }
+  #labels { pointer-events:none; }
+  #labels text { text-anchor:middle; fill:#11161c; paint-order:stroke; stroke:#fff; stroke-width:.6px; vector-effect:non-scaling-stroke; font-weight:600; }
+  #labels.dimlabels text { opacity:.25; }
+  .tip { position:absolute; z-index:9; pointer-events:none; background:#1f2d3d; color:#fff; font-size:12px; padding:6px 9px; border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,.25); display:none; white-space:nowrap; }
+  .tip b { font-weight:700; }
+  .status { font-size:11px; opacity:.75; }
+</style>
+</head>
+<body>
+<header>
+  <h1>JeffCo Facility Plan Viewer</h1>
+  <div class="hdr-ctrl">
+    <label for="schoolSel">School</label>
+    <select id="schoolSel"></select>
+    <label for="colorBy">Color By</label>
+    <select id="colorBy">
+      <option value="type">Room Type</option>
+      <option value="use">Room Use</option>
+      <option value="design">Room Design</option>
+    </select>
+  </div>
+  <p id="hdrSub">SVG floor plans · scroll to zoom, drag to pan</p>
+</header>
+<div class="wrap">
+  <aside class="side">
+    <h2 id="legendTitle">Room type</h2>
+    <div id="legend"></div>
+    <div class="detail" id="detail"><span class="hint">Hover or click a room to see details.</span></div>
+    <p class="status" id="dataStatus"></p>
+  </aside>
+  <div class="stage">
+    <div class="toolbar">
+      <label>#</label><input id="q" type="text" placeholder="room no." autocomplete="off"/>
+      <label>SF</label>
+      <input id="sfmin" class="sf" type="number" placeholder="min"/>
+      <span>–</span>
+      <input id="sfmax" class="sf" type="number" placeholder="max"/>
+      <button id="clear" type="button">Clear</button>
+      <button id="fit" type="button">Fit</button>
+      <span class="count" id="count"></span>
+    </div>
+    <svg id="plan" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="empty hidden" id="emptyMsg">No plan available for this school.</div>
+    <div class="tip" id="tip"></div>
+  </div>
+</div>
+<script src="data/room_categories.js"></script>
+<script src="data/plan_index.js"></script>
+<script src="data/room_schedule.js"></script>
+<script src="js/config.js"></script>
+<script>
+const INDEX = window.JEFFCO_PLAN_INDEX || { facilities: [], plans: {} };
+const SCHEDULE = window.JEFFCO_ROOM_SCHEDULE || {};
+const CATEGORIES = window.JEFFCO_ROOM_CATEGORIES || [];
+const CAT_COLOR = Object.fromEntries(CATEGORIES.map(([n, c]) => [n, c]));
+const CAT_ORDER = CATEGORIES.map(([n]) => n);
+const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c]));
+
+const state = {
+  school: localStorage.getItem("jeffco:school") || INDEX.facilities[0]?.id || "",
+  colorBy: localStorage.getItem("jeffco:colorBy") || "type",
+};
+let ROOMS = [], byId = {}, CORE = { x: 0, y: 0, w: 100, h: 100 }, vb = { ...CORE };
+let activeCats = new Set(), selected = null;
+
+const svg = document.getElementById("plan");
+const tip = document.getElementById("tip");
+const detail = document.getElementById("detail");
+const countEl = document.getElementById("count");
+const emptyMsg = document.getElementById("emptyMsg");
+const dataStatus = document.getElementById("dataStatus");
+
+function dimCat(r) {
+  if (state.colorBy === "design") return r.roomDesign || r.catDesign || "—";
+  if (state.colorBy === "use") return r.roomUse || r.catUse || "—";
+  return r.roomType || r.cat || "—";
+}
+function dimColor(r) {
+  const k = dimCat(r);
+  return CAT_COLOR[k] || r.color || "#808080";
+}
+function legendTitle() {
+  if (state.colorBy === "design") return "Room design";
+  if (state.colorBy === "use") return "Room use";
+  return "Room type";
+}
+
+function applyColors() {
+  ROOMS.forEach((r) => {
+    r.legendKey = dimCat(r);
+    r.fillColor = dimColor(r);
+    const el = document.getElementById("rm" + r.i);
+    if (el) el.setAttribute("fill", r.fillColor);
+  });
+}
+
+async function fetchSupabaseSchedule(facilityId) {
+  const url = window.SUPABASE_URL;
+  const key = window.SUPABASE_ANON_KEY;
+  const table = window.JEFFCO_SCHEDULE_TABLE;
+  if (!url || !key || !table) return null;
+  const q = `${url}/rest/v1/${table}?Facility_ID=eq.${encodeURIComponent(facilityId)}&select=*`;
+  const res = await fetch(q, {
+    headers: { apikey: key, Authorization: `Bearer ${key}` },
+  });
+  if (!res.ok) throw new Error(`Supabase ${res.status}`);
+  return res.json();
+}
+
+function mergeScheduleRows(rows) {
+  if (!rows?.length) return;
+  const byNum = {};
+  rows.forEach((row) => {
+    for (const col of ["Designed_Room_Number", "Field_Room_Number"]) {
+      const n = String(row[col] || "").trim();
+      if (n) byNum[n.toUpperCase().replace(/^0+(\d)/, "$1")] = row;
+    }
+  });
+  ROOMS.forEach((r) => {
+    const key = String(r.num || "").toUpperCase().replace(/^0+(\d)/, "$1");
+    const row = byNum[key];
+    if (!row) return;
+    r.roomDesign = row.Room_As_Designed || r.roomDesign;
+    r.roomCategory = row.Room_Category || r.roomCategory;
+    r.roomType = row.Room_Type || r.roomType;
+    r.roomUse = row.Room_As_Used || r.roomUse;
+    if (row.Area) r.sf = +row.Area || r.sf;
+  });
+}
+
+async function loadSvg(plan) {
+  const res = await fetch(plan.svgFile);
+  if (!res.ok) throw new Error(`SVG ${res.status}: ${plan.svgFile}`);
+  const text = await res.text();
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+  const src = doc.documentElement;
+  const v = plan.view;
+  CORE = { x: v.x, y: v.y, w: v.w, h: v.h };
+  vb = { ...CORE };
+  svg.setAttribute("viewBox", `${v.x} ${v.y} ${v.w} ${v.h}`);
+  const parts = [];
+  const styleEl = src.querySelector("style");
+  if (styleEl) parts.push(styleEl.outerHTML);
+  for (const child of src.children) {
+    if (child.tagName !== "title" && child.tagName !== "style") parts.push(child.outerHTML);
+  }
+  svg.innerHTML = parts.join("");
+}
+
+function bindRoomEvents() {
+  document.querySelectorAll(".room").forEach((el) => {
+    const r = byId[el.getAttribute("data-i")];
+    if (!r) return;
+    el.onmousemove = (e) => {
+      tip.style.display = "block";
+      tip.style.left = (e.clientX + 14) + "px";
+      tip.style.top = (e.clientY + 14) + "px";
+      tip.innerHTML = `<b>${esc(r.num) || "—"}</b> · ${esc(r.roomDesign)}${r.sf ? " · " + r.sf.toLocaleString() + " SF" : ""}<br>${esc(r.legendKey)}`;
+      if (selected === null && !filtersActive()) showDetail(r);
+    };
+    el.onmouseleave = () => { tip.style.display = "none"; };
+    el.onclick = (e) => {
+      e.stopPropagation();
+      selected = selected === r.i ? null : r.i;
+      if (selected !== null) { showDetail(r); zoomTo(r); }
+      apply();
+    };
+  });
+}
+
+function renderLegend() {
+  document.getElementById("legendTitle").textContent = legendTitle();
+  const counts = {};
+  ROOMS.forEach((r) => {
+    const k = r.legendKey || "—";
+    if (!counts[k]) counts[k] = { n: 0, color: dimColor({ ...r, legendKey: k }) };
+    counts[k].n++;
+  });
+  const keys = [...CAT_ORDER.filter((k) => counts[k]), ...Object.keys(counts).filter((k) => !CAT_ORDER.includes(k)).sort()];
+  document.getElementById("legend").innerHTML = keys.map((k) =>
+    `<div class="chip${activeCats.has(k) ? " active" : ""}" data-cat="${esc(k)}">` +
+    `<span class="sw" style="background:${counts[k].color}"></span>` +
+    `<span class="nm">${esc(k)}</span><span class="ct">${counts[k].n}</span></div>`
+  ).join("");
+  document.querySelectorAll("#legend .chip").forEach((ch) => {
+    ch.onclick = () => {
+      const c = ch.getAttribute("data-cat");
+      if (activeCats.has(c)) { activeCats.delete(c); ch.classList.remove("active"); }
+      else { activeCats.add(c); ch.classList.add("active"); }
+      selected = null;
+      apply();
+    };
+  });
+}
+
+function showDetail(r) {
+  detail.innerHTML =
+    `<div class="rn">${esc(r.num) || "—"}</div>` +
+    `<span class="tg" style="background:${r.fillColor}">${esc(r.legendKey)}</span>` +
+    `<div class="row"><b>Room type:</b> ${esc(r.roomType) || "—"}</div>` +
+    `<div class="row"><b>Room use:</b> ${esc(r.roomUse) || "—"}</div>` +
+    `<div class="row"><b>Room design:</b> ${esc(r.roomDesign) || "—"}</div>` +
+    `<div class="row"><b>Category:</b> ${esc(r.roomCategory) || "—"}</div>` +
+    `<div class="row"><b>Area:</b> ${r.sf ? r.sf.toLocaleString() + " SF" : "—"}</div>`;
+}
+
+function matches(r) {
+  if (activeCats.size && !activeCats.has(r.legendKey)) return false;
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  if (q && !(r.num || "").toLowerCase().includes(q)) return false;
+  const mn = parseFloat(document.getElementById("sfmin").value);
+  const mx = parseFloat(document.getElementById("sfmax").value);
+  if (!isNaN(mn) && r.sf < mn) return false;
+  if (!isNaN(mx) && r.sf > mx) return false;
+  return true;
+}
+function filtersActive() {
+  return activeCats.size > 0 || document.getElementById("q").value.trim() !== "" ||
+    document.getElementById("sfmin").value !== "" || document.getElementById("sfmax").value !== "";
+}
+
+function apply() {
+  let shown = 0;
+  const fa = filtersActive();
+  ROOMS.forEach((r) => {
+    const el = document.getElementById("rm" + r.i);
+    if (!el) return;
+    el.classList.remove("dim", "hi", "sel");
+    let on;
+    if (selected !== null) on = r.i === selected;
+    else if (fa) on = matches(r);
+    else on = true;
+    if (on) { shown++; if (selected !== null || fa) el.classList.add("hi"); }
+    else el.classList.add("dim");
+  });
+  if (selected !== null) {
+    const sel = document.getElementById("rm" + selected);
+    if (sel) sel.classList.add("sel");
+  }
+  const lg = document.getElementById("labels");
+  if (lg) {
+    lg.classList.toggle("dimlabels", selected !== null || fa);
+    if (selected === null && fa) {
+      lg.querySelectorAll("text").forEach((t) => {
+        const r = byId[t.getAttribute("data-i")];
+        t.style.opacity = r && matches(r) ? "1" : "";
+      });
+    } else lg.querySelectorAll("text").forEach((t) => { t.style.opacity = ""; });
+  }
+  countEl.innerHTML = (selected !== null || fa)
+    ? `<b>${shown}</b> of ${ROOMS.length} rooms`
+    : `${ROOMS.length} rooms`;
+}
+
+function setVB() {
+  svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+  const lg = document.getElementById("labels");
+  if (lg) lg.setAttribute("font-size", (vb.w * 0.013).toFixed(2));
+}
+
+function zoomTo(r) {
+  const el = document.getElementById("rm" + r.i);
+  if (!el) return;
+  const b = el.getBBox();
+  const pad = Math.max(b.width, b.height) * 0.9 + 60;
+  vb = { x: b.x - pad, y: b.y - pad, w: b.width + 2 * pad, h: b.height + 2 * pad };
+  setVB();
+}
+
+async function loadSchool(id) {
+  state.school = id;
+  localStorage.setItem("jeffco:school", id);
+  activeCats.clear();
+  selected = null;
+  ["q", "sfmin", "sfmax"].forEach((elId) => { document.getElementById(elId).value = ""; });
+  detail.innerHTML = '<span class="hint">Hover or click a room to see details.</span>';
+  dataStatus.textContent = "Loading plan…";
+
+  const plan = INDEX.plans[id];
+  if (!plan) {
+    ROOMS = []; byId = {};
+    svg.innerHTML = "";
+    emptyMsg.classList.remove("hidden");
+    dataStatus.textContent = "";
+    return;
+  }
+  emptyMsg.classList.add("hidden");
+  document.getElementById("hdrSub").textContent =
+    `${plan.name} · Facility ${plan.facilityId} · ${plan.rooms.length} rooms · ${plan.svgFile}`;
+
+  try {
+    await loadSvg(plan);
+    ROOMS = plan.rooms.map((r) => ({ ...r }));
+    byId = Object.fromEntries(ROOMS.map((r) => [r.i, r]));
+    bindRoomEvents();
+    applyColors();
+    renderLegend();
+    apply();
+    dataStatus.textContent = "Schedule: bundled data";
+    try {
+      const live = await fetchSupabaseSchedule(id);
+      if (live?.length) {
+        mergeScheduleRows(live);
+        applyColors();
+        renderLegend();
+        apply();
+        dataStatus.textContent = `Schedule: Supabase (${live.length} rows)`;
+      }
+    } catch (e) {
+      dataStatus.textContent = "Schedule: bundled data (Supabase unavailable)";
+    }
+  } catch (err) {
+    emptyMsg.textContent = err.message || "Failed to load plan";
+    emptyMsg.classList.remove("hidden");
+    dataStatus.textContent = "";
+  }
+}
+
+// Controls
+["q", "sfmin", "sfmax"].forEach((id) =>
+  document.getElementById(id).addEventListener("input", () => { selected = null; apply(); }));
+document.getElementById("clear").addEventListener("click", () => {
+  activeCats.clear(); selected = null;
+  document.querySelectorAll("#legend .chip").forEach((c) => c.classList.remove("active"));
+  ["q", "sfmin", "sfmax"].forEach((id) => { document.getElementById(id).value = ""; });
+  detail.innerHTML = '<span class="hint">Hover or click a room to see details.</span>';
+  apply();
+});
+document.getElementById("fit").addEventListener("click", () => { vb = { ...CORE }; setVB(); });
+document.getElementById("colorBy").value = state.colorBy;
+document.getElementById("colorBy").addEventListener("change", (e) => {
+  state.colorBy = e.target.value;
+  localStorage.setItem("jeffco:colorBy", state.colorBy);
+  applyColors();
+  renderLegend();
+  apply();
+});
+svg.addEventListener("click", () => { if (selected !== null) { selected = null; apply(); } });
+svg.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const rc = svg.getBoundingClientRect();
+  const mx = vb.x + (e.clientX - rc.left) / rc.width * vb.w;
+  const my = vb.y + (e.clientY - rc.top) / rc.height * vb.h;
+  const f = e.deltaY < 0 ? 0.85 : 1 / 0.85;
+  vb = { x: mx - (mx - vb.x) * f, y: my - (my - vb.y) * f, w: vb.w * f, h: vb.h * f };
+  setVB();
+}, { passive: false });
+let drag = null;
+svg.addEventListener("mousedown", (e) => { drag = { x: e.clientX, y: e.clientY, vx: vb.x, vy: vb.y }; svg.classList.add("grabbing"); });
+window.addEventListener("mousemove", (e) => {
+  if (!drag) return;
+  const rc = svg.getBoundingClientRect();
+  vb.x = drag.vx - (e.clientX - drag.x) / rc.width * vb.w;
+  vb.y = drag.vy - (e.clientY - drag.y) / rc.height * vb.h;
+  setVB();
+});
+window.addEventListener("mouseup", () => { drag = null; svg.classList.remove("grabbing"); });
+
+const schoolSel = document.getElementById("schoolSel");
+INDEX.facilities.sort((a, b) => a.name.localeCompare(b.name)).forEach((f) => {
+  const opt = document.createElement("option");
+  opt.value = f.id;
+  opt.textContent = f.name;
+  schoolSel.appendChild(opt);
+});
+schoolSel.value = state.school || INDEX.facilities[0]?.id || "";
+schoolSel.addEventListener("change", () => loadSchool(schoolSel.value));
+loadSchool(schoolSel.value);
+</script>
+</body>
+</html>
